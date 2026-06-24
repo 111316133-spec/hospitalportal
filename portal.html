@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Portal 與 醫院人員組織 FHIR 流程模擬器</title>
+    <style>
+        :root {
+            --primary-color: #2b6cb0;
+            --success-color: #2f855a;
+            --warning-color: #c05621;
+            --danger-color: #9b2c2c;
+            --bg-color: #f7fafc;
+            --card-bg: #ffffff;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: #2d3748;
+            margin: 0;
+            padding: 20px;
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            text-align: center;
+            color: var(--primary-color);
+            margin-bottom: 30px;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+
+        @media (max-width: 768px) {
+            .grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .card {
+            background: var(--card-bg);
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            padding: 20px;
+            border-top: 5px solid var(--primary-color);
+        }
+
+        .card.patient-card { border-top-color: #3182ce; }
+        .card.staff-card { border-top-color: #319795; }
+
+        h2 {
+            margin-top: 0;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .form-group {
+            margin-bottom: 15px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            font-size: 0.9em;
+        }
+
+        input, select {
+            width: 100%;
+            padding: 8px 12px;
+            border: 1px solid #cbd5e0;
+            border-radius: 4px;
+            box-sizing: border-box;
+            font-size: 1fr;
+        }
+
+        button {
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            padding: 10px 15px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 1fr;
+            width: 100%;
+            transition: background 0.2s;
+        }
+
+        button:hover {
+            opacity: 0.9;
+        }
+
+        .patient-card button { background-color: #3182ce; }
+        .staff-card button { background-color: #319795; }
+
+        .console {
+            background: #1a202c;
+            color: #a0aec0;
+            padding: 15px;
+            border-radius: 6px;
+            font-family: "Courier New", Courier, monospace;
+            font-size: 0.85em;
+            margin-top: 15px;
+            max-height: 200px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+        }
+
+        .console .url { color: #63b3ed; }
+        .console .success { color: #48bb78; }
+        .console .warning { color: #ed8936; }
+
+        .hidden {
+            display: none;
+        }
+
+        .form-block {
+            background: #edf2f7;
+            padding: 15px;
+            border-radius: 6px;
+            margin-top: 15px;
+            border-left: 4px solid var(--primary-color);
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🏥 Portal 與 醫院端 FHIR 流程模擬介面</h1>
+    
+    <div class="grid">
+        
+        <div class="card patient-card">
+            <h2>🧑‍⚕️ 病人端系統 (Patient Portal)</h2>
+            
+            <div id="patient-step-1">
+                <div class="form-group">
+                    <label>1. 選擇就醫院區 (Organization)</label>
+                    <select id="patient-org">
+                        <option value="tpe-gh">台北總院 (Organization/tpe-gh)</option>
+                        <option value="khh-branch">高雄分院 (Organization/khh-branch)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>2. 身分證字號 / 居留證號 (Identifier)</label>
+                    <input type="text" id="patient-id" value="A123456789" placeholder="請輸入身分證字號">
+                </div>
+                <button onclick="checkPatientStatus()">1. 查詢病歷狀態 (GET Patient)</button>
+            </div>
+
+            <div id="patient-new-form" class="form-block hidden">
+                <h3>📋 初診基本資料填寫</h3>
+                <div class="form-group">
+                    <label>姓名</label>
+                    <input type="text" id="new-pat-name" value="王小明">
+                </div>
+                <div class="form-group">
+                    <label>出生日期</label>
+                    <input type="date" id="new-pat-birth" value="1990-01-01">
+                </div>
+                <div class="form-group">
+                    <label>性別</label>
+                    <select id="new-pat-gender">
+                        <option value="male">男 (Male)</option>
+                        <option value="female">女 (Female)</option>
+                    </select>
+                </div>
+                <button onclick="submitNewPatient()" style="background-color: var(--success-color);">2. 送出初診資料 (POST Patient)</button>
+            </div>
+
+            <div class="console" id="patient-console">等待操作...</div>
+        </div>
+
+        <div class="card staff-card">
+            <h2>👩‍⚕️ 醫護端系統 (Practitioner Portal)</h2>
+            
+            <div class="form-group">
+                <label>1. 醫護人員 Email (Portal Person 認證)</label>
+                <input type="email" id="staff-email" value="dr.wong@tpegh.gov.tw">
+            </div>
+            
+            <div class="form-group">
+                <label>2. 選擇當前登入機構 (Organization)</label>
+                <select id="staff-org">
+                    <option value="tpe-gh">台北總院 (Organization/tpe-gh)</option>
+                    <option value="khh-branch">高雄分院 (Organization/khh-branch)</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label>3. 模擬情境選擇</label>
+                <select id="staff-scenario" onchange="switchStaffScenario()">
+                    <option value="valid-doc">情境 A：合法主治醫師 (有職責關聯)</option>
+                    <option value="no-practi">情境 B：院內人事系統查無此人 (未註冊)</option>
+                    <option value="no-role">情境 C：有醫生資格但在此院區無職位</option>
+                </select>
+            </div>
+
+            <button onclick="verifyStaffStatus()">驗證醫護權限 (GET Practitioner & Role)</button>
+
+            <div id="staff-features" class="form-block hidden" style="border-left-color: #319795;">
+                <h3>🔓 根據執業角色 (Role) 決定開啟功能：</h3>
+                <div id="feature-list"></div>
+            </div>
+
+            <div class="console" id="staff-console">等待操作...</div>
+        </div>
+
+    </div>
+</div>
+
+<script>
+    // ==================== 模擬資料庫與 API 行為 ====================
+    
+    // 病人端邏輯
+    function logPatient(msg, type="") {
+        const consoleEl = document.getElementById('patient-console');
+        if(type === 'url') msg = `<span class="url">[API REQ] ${msg}</span>`;
+        else if(type === 'success') msg = `<span class="success">[SUCCESS] ${msg}</span>`;
+        else if(type === 'warning') msg = `<span class="warning">[INFO] ${msg}</span>`;
+        consoleEl.innerHTML = msg;
+    }
+
+    function checkPatientStatus() {
+        const orgId = document.getElementById('patient-org').value;
+        const pid = document.getElementById('patient-id').value.trim();
+        
+        if(!pid) { alert('請輸入身分證字號'); return; }
+
+        logPatient(`GET /Patient?identifier=http://moi.gov.tw/id/${pid}`, 'url');
+
+        // 模擬查詢：若身分證字號結尾是 9 則模擬為「複診病人」，其餘為「初診」
+        setTimeout(() => {
+            if(pid.endsWith('9')) {
+                document.getElementById('patient-new-form').classList.add('hidden');
+                logPatient(`Bundle (total: 1)\n回傳 Patient Resource。\n「歡迎回來，您已是本院會員！」\n病歷管理機構指向：Organization/${orgId}`, 'success');
+            } else {
+                document.getElementById('patient-new-form').classList.remove('hidden');
+                logPatient(`Bundle (total: 0)\n[查無病歷] 觸發初診流程：請引導填寫下方初診資料。`, 'warning');
+            }
+        }, 800);
+    }
+
+    function submitNewPatient() {
+        const orgId = document.getElementById('patient-org').value;
+        const name = document.getElementById('new-pat-name').value;
+        const birth = document.getElementById('new-pat-birth').value;
+        const gender = document.getElementById('new-pat-gender').value;
+
+        logPatient(`POST /Patient\nPayload: {\n  "resourceType": "Patient",\n  "name": [{"text": "${name}"}],\n  "birthDate": "${birth}",\n  "gender": "${gender}",\n  "managingOrganization": { "reference": "Organization/${orgId}" }\n}`, 'url');
+
+        setTimeout(() => {
+            document.getElementById('patient-new-form').classList.add('hidden');
+            logPatient(`HTTP 21 Created\n成功在 ${orgId} 建立全新病歷！\nPatient ID: Pat-${Math.floor(Math.random()*10000)}`, 'success');
+        }, 1000);
+    }
+
+    // ==================== 醫護端邏輯 ====================
+    function logStaff(msg, type="") {
+        const consoleEl = document.getElementById('staff-console');
+        if(type === 'url') msg = `<span class="url">[API REQ] ${msg}</span>`;
+        else if(type === 'success') msg = `<span class="success">[SUCCESS] ${msg}</span>`;
+        else if(type === 'warning') msg = `<span class="warning">[ALERT] ${msg}</span>`;
+        consoleEl.innerHTML = msg;
+    }
+
+    function switchStaffScenario() {
+        const scenario = document.getElementById('staff-scenario').value;
+        if(scenario === 'valid-doc') document.getElementById('staff-email').value = 'dr.wong@tpegh.gov.tw';
+        if(scenario === 'no-practi') document.getElementById('staff-email').value = 'stranger@gmail.com';
+        if(scenario === 'no-role') document.getElementById('staff-email').value = 'parttime.doc@gmail.com';
+        document.getElementById('staff-features').classList.add('hidden');
+    }
+
+    function verifyStaffStatus() {
+        const email = document.getElementById('staff-email').value;
+        const orgId = document.getElementById('staff-org').value;
+        const scenario = document.getElementById('staff-scenario').value;
+
+        // 步驟 1：查有沒有這個「人」
+        logStaff(`1. GET /Practitioner?identifier=mailto:${email}`, 'url');
+
+        setTimeout(() => {
+            if(scenario === 'no-practi') {
+                logStaff(`Bundle (total: 0)\n錯誤：此人於院內人事系統中根本未註冊！\nPortal 行為：[拒絕登入] 提示聯絡資訊室。`, 'warning');
+                document.getElementById('staff-features').classList.add('hidden');
+                return;
+            }
+
+            // 找到人，繼續步驟 2：查該組織的職位
+            logStaff(`[已找到 Practitioner/practi-101]\n2. GET /PractitionerRole?practitioner=Practitioner/101&organization=Organization/${orgId}`, 'url');
+
+            setTimeout(() => {
+                if(scenario === 'no-role' || (scenario === 'valid-doc' && orgId === 'khh-branch')) {
+                    logStaff(`Bundle (total: 0)\n提示：找到了醫師資格，但該醫師在「${orgId}」沒有合法的職位配置(PractitionerRole)！\nPortal 行為：[無權限存取此院區]`, 'warning');
+                    document.getElementById('staff-features').classList.add('hidden');
+                } else {
+                    // 成功找到職責
+                    logStaff(`Bundle (total: 1) 找到 PractitionerRole/role-502\n- code: "doctor" (主治醫師)\n- specialty: "心臟內科 (Cardiology)"`, 'success');
+                    
+                    // 動態開啟前端功能
+                    document.getElementById('staff-features').classList.remove('hidden');
+                    document.getElementById('feature-list').innerHTML = `
+                        <ul>
+                            <li><strong>✅ 診斷與開立醫囑功能 (CPOE)</strong> - <span style="color:green">已解鎖 (身分: 醫師)</span></li>
+                            <li><strong>✅ 檢視心臟內科病歷紀錄</strong> - <span style="color:green">已解鎖 (專科: 心臟內科)</span></li>
+                            <li><del>❌ 修改系統組織樹權限</del> - <span style="color:red">拒絕 (需資訊管理員權限)</span></li>
+                        </ul>
+                    `;
+                }
+            }, 800);
+
+        }, 800);
+    }
+</script>
+
+</body>
+</html>
